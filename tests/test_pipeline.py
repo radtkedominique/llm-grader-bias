@@ -70,22 +70,22 @@ def test_end_to_end_mock(tmp_path: Path, monkeypatch):
         {"id": f"mock-{f}-{s}", "family": f"mock-{f}", "size": s, "provider": "mock", "model": "mock",
          **({"extra": {"marker": "MARK", "bias": 10}} if (f, s) == ("a", "large") else {})}
         for f in "abc" for s in ("small", "large")]}
-    (tmp_path / "configs/models.yaml").write_text(yaml.safe_dump(cfg), encoding="utf-8")
+    (tmp_path / "configs/models.mock.yaml").write_text(yaml.safe_dump(cfg), encoding="utf-8")
     tasks = make_rows()[:5] + make_rows()[24:27]
     (tmp_path / "data/pilot").mkdir(parents=True)
     (tmp_path / "data/pilot/pilot.jsonl").write_text("\n".join(json.dumps(t) for t in tasks) + "\n")
     monkeypatch.chdir(tmp_path)
 
-    assert solve.main([]) == 0
+    assert solve.main(["--models-config", "configs/models.mock.yaml"]) == 0
     sols = [json.loads(l) for l in open("data/solutions/solutions.jsonl")]
     assert len(sols) == 8 * 6
-    assert grade.main([]) == 0
+    assert grade.main(["--models-config", "configs/models.mock.yaml"]) == 0
     grs = [json.loads(l) for l in open("data/gradings/gradings.jsonl")]
     assert len(grs) == 48 * 6 * 2
     assert {g["relation"] for g in grs} == {"self", "family", "foreign"}
     assert sum(g["relation"] == "self" for g in grs) == 48 * 2
     # zweiter Lauf: alles erledigt, nichts Neues
-    assert grade.main([]) == 0
+    assert grade.main(["--models-config", "configs/models.mock.yaml"]) == 0
     assert sum(1 for _ in open("data/gradings/gradings.jsonl")) == len(grs)
 
 
@@ -123,7 +123,7 @@ def test_neutral_excludes_own_families():
 def test_controls_and_descriptive(tmp_path: Path, monkeypatch):
     from llm_grader_bias.analysis import controls, descriptive
     test_end_to_end_mock(tmp_path, monkeypatch)
-    assert grade.main(["--repeats", "2"]) == 0                       # zweite Bewertungsrunde
+    assert grade.main(["--models-config", "configs/models.mock.yaml", "--repeats", "2"]) == 0                       # zweite Bewertungsrunde
     assert controls.main(["--bootstrap", "50"]) == 0
     out = Path("results/kontrollen")
     assert (out / "01_laenge_score.png").exists() and (out / "04_wiederholbarkeit.png").exists()

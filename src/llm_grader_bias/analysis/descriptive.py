@@ -233,7 +233,7 @@ def main(argv: list[str] | None = None) -> int:
     P = args.processed
     cat, tasks, subs, ds = (_read(P / f) for f in ("catalog.jsonl", "tasks.jsonl", "subtasks.jsonl", "dataset.jsonl"))
     if ds.empty or subs.empty:
-        log.error("Kein Datensatz unter %s – erst `python -m llm_grader_bias.dataset all`", P)
+        log.error("Kein Datensatz unter %s – erst `python -m llm_grader_bias.dataset.pipeline 1 7`", P)
         return 1
     pilot = _read(args.pilot)
     out = args.out

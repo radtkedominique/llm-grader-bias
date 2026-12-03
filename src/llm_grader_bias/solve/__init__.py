@@ -1,8 +1,8 @@
 """Phase 2: Jedes Modell löst jede Teilaufgabe.
 
-    python -m llm_grader_bias.solve --dry-run          # nur zählen und Tokens schätzen
-    python -m llm_grader_bias.solve                    # alle aktivierten Modelle aus configs/models.yaml
-    python -m llm_grader_bias.solve --models mock-a-small,mock-b-small --runs 2
+    python -m llm_grader_bias.solve --models-config configs/models.bedrock.yaml --dry-run   # nur zählen
+    python -m llm_grader_bias.solve --models-config configs/models.bedrock.yaml             # alle Modelle der Config
+    python -m llm_grader_bias.solve --models-config configs/models.mock.yaml --models mock-a-small --runs 2
 
 Ausgabe: data/solutions/solutions.jsonl (eine Zeile pro Lösung). Abgebrochene Läufe setzen dort fort,
 wo sie aufgehört haben.
@@ -31,7 +31,8 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="python -m llm_grader_bias.solve", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--tasks", type=Path, default=Path("data/pilot/pilot.jsonl"))
-    ap.add_argument("--models-config", type=Path, default=Path("configs/models.yaml"))
+    ap.add_argument("--models-config", type=Path, required=True,
+                    help="z. B. configs/models.bedrock.yaml, models.litellm.yaml, models.ollama.yaml, models.mock.yaml")
     ap.add_argument("--models", type=str, default=None, help="nur diese Modell-IDs, kommagetrennt")
     ap.add_argument("--prompt", type=Path, default=Path("prompts/solve_v1.md"))
     ap.add_argument("--runs", type=int, default=1, help="Wiederholungen pro Modell und Aufgabe (anderer Seed)")

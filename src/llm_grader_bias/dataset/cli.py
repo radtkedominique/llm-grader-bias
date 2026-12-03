@@ -1,11 +1,9 @@
-"""Kommandozeile für den Datensatz-Build.
+"""Bausteine für die Datensatz-Pipeline: Katalog (s01), Download (s02), Parser + Report (s04).
 
-    python -m llm_grader_bias.dataset all
-    python -m llm_grader_bias.dataset catalog --max-pages 2
-    python -m llm_grader_bias.dataset download
-    python -m llm_grader_bias.dataset extract
-    python -m llm_grader_bias.dataset report
-    python -m llm_grader_bias.dataset export     # fertiger Datensatz → data/processed/dataset.jsonl
+Aufruf über die Pipeline, nicht direkt:
+
+    python -m llm_grader_bias.dataset.pipeline 1 9
+    python -m llm_grader_bias.dataset.pipeline.s01_katalog --max-pages 2 --subjects mathematik
 """
 
 from __future__ import annotations
@@ -13,6 +11,7 @@ from __future__ import annotations
 import argparse
 import logging
 import re
+import unicodedata
 import sys
 from collections import Counter, defaultdict
 from pathlib import Path
@@ -22,7 +21,6 @@ import yaml
 from tqdm import tqdm
 
 from .assemble import process_entry
-from .export import export
 from .http import PoliteClient, sha256_file
 from .models import CatalogEntry, Subtask, Task, read_jsonl, write_jsonl
 from .sources import iqb, isb
@@ -58,7 +56,8 @@ def passes_filters(e: CatalogEntry, f: dict) -> bool:
     min_year = f.get("min_year")
     if min_year and e.year is not None and e.year < min_year:
         return False
-    haystack = " ".join([e.title, e.url, *map(str, e.meta.values())]).lower()
+    # URL decodieren: Dateinamen enthalten Umlaute als %C3%B6 („H%C3%B6rverstehen“)
+    haystack = unicodedata.normalize("NFC", " ".join([e.title, unquote(e.url), *map(str, e.meta.values())])).lower()
     return not any(k.lower() in haystack for k in f.get("exclude_keywords", []))
 
 
@@ -231,9 +230,9 @@ def cmd_report(cfg: dict, root: Path) -> Path:
 # --------------------------------------------------------------------------- main
 
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(prog="python -m llm_grader_bias.dataset", description=__doc__,
+    ap = argparse.ArgumentParser(prog="llm_grader_bias.dataset.cli", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("command", choices=["catalog", "download", "extract", "report", "export", "all"])
+    ap.add_argument("command", choices=["catalog", "download", "extract", "report"])
     ap.add_argument("--config", type=Path, default=Path("configs/dataset.yaml"))
     ap.add_argument("--root", type=Path, default=Path("."), help="Projektwurzel (Standard: aktueller Ordner)")
     ap.add_argument("--max-pages", type=int, default=None, help="Listenseiten pro Fach begrenzen (Probelauf)")
@@ -246,18 +245,15 @@ def main(argv: list[str] | None = None) -> int:
                         format="%(asctime)s %(levelname)s %(message)s", datefmt="%H:%M:%S")
     cfg = load_config(args.root / args.config if not args.config.is_absolute() else args.config)
 
-    if args.command in ("catalog", "all"):
+    if args.command == "catalog":
         only = {x.strip().lower() for x in args.subjects.split(",")} if args.subjects else None
         cmd_catalog(cfg, args.root, args.max_pages, only)
-    if args.command in ("download", "all"):
+    if args.command == "download":
         cmd_download(cfg, args.root)
-    if args.command in ("extract", "all"):
+    if args.command == "extract":
         cmd_extract(cfg, args.root)
-    if args.command in ("report", "all"):
+    if args.command == "report":
         cmd_report(cfg, args.root)
-    if args.command in ("export", "all"):
-        out, stats = export(paths(cfg, args.root)["processed"])
-        log.info("Datensatz: %d Teilaufgaben → %s", sum(stats.values()), out)
     return 0
 
 

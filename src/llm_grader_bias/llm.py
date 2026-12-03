@@ -1,7 +1,7 @@
 """Ein Client für alle Modellzugänge: Azure OpenAI, OpenAI-kompatibel (OpenRouter, Ollama, LM Studio,
-Gemini-OpenAI-Endpoint), Anthropic und ein Mock für Tests.
+Gemini-OpenAI-Endpoint), Anthropic, AWS Bedrock (Converse-API) und ein Mock für Tests.
 
-Jedes Modell ist ein Eintrag in ``configs/models.yaml``. Schlüssel kommen aus Umgebungsvariablen
+Jedes Modell ist ein Eintrag in einer Config unter ``configs/models.*.yaml``. Schlüssel kommen aus Umgebungsvariablen
 bzw. ``.env`` – nie aus der Config.
 
 Funktionen:
@@ -23,6 +23,7 @@ import re
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
+from urllib.parse import quote
 
 import requests
 import yaml
@@ -37,12 +38,13 @@ class ModelSpec:
     id: str                      # kurze, eindeutige ID in der Studie, z. B. "gpt-large"
     family: str                  # "openai" | "anthropic" | "google" | ...
     size: str                    # "small" | "large"
-    provider: str                # "azure" | "openai_compatible" | "anthropic" | "mock"
+    provider: str                # "azure" | "openai_compatible" | "anthropic" | "bedrock" | "mock"
     model: str                   # Modellname bzw. Azure-Deployment-Name
     base_url: str | None = None  # für openai_compatible; bei azure der Endpoint
     base_url_env: str | None = None
     api_key_env: str | None = None
     api_version: str = "2024-10-21"          # nur azure
+    region: str | None = None                # nur bedrock, z. B. "eu-north-1"
     temperature: float | None = 0.0          # None = Parameter nicht senden
     max_tokens: int = 2000
     token_param: str = "max_tokens"          # Reasoning-Modelle bei OpenAI/Azure: "max_completion_tokens"
@@ -186,6 +188,8 @@ class LLMClient:
             return _mock(self.spec, messages, self._salt)
         if p == "anthropic":
             return self._anthropic(messages)
+        if p == "bedrock":
+            return self._bedrock(messages)
         if p in ("azure", "openai_compatible"):
             return self._openai_style(messages)
         raise LLMError(f"Unbekannter Provider: {p}")
@@ -248,6 +252,39 @@ class LLMClient:
         return Completion(text=text, model_reported=data.get("model"),
                           input_tokens=usage.get("input_tokens"), output_tokens=usage.get("output_tokens"),
                           finish_reason=data.get("stop_reason"), latency_s=0.0)
+
+
+    def _bedrock(self, messages: list[dict]) -> Completion:
+        """AWS Bedrock über die Converse-API mit Bedrock-API-Key (Bearer-Token).
+
+        Converse hat für alle Modellfamilien dasselbe Format. Kein seed, kein JSON-Modus:
+        ``seed`` und ``json_mode`` werden ignoriert. ``extra`` geht als ``additionalModelRequestFields`` mit.
+        """
+        s = self.spec
+        region = s.region or os.environ.get("AWS_REGION") or "eu-north-1"
+        base = (s.resolved_base_url() or f"https://bedrock-runtime.{region}.amazonaws.com").rstrip("/")
+        key = s.api_key()
+        if not key:
+            raise LLMError(f"[{s.id}] kein API-Key (Umgebungsvariable {s.api_key_env})")
+        system = [{"text": m["content"]} for m in messages if m["role"] == "system"]
+        msgs = [{"role": m["role"], "content": [{"text": m["content"]}]} for m in messages if m["role"] != "system"]
+        cfg: dict = {"maxTokens": s.max_tokens}
+        if s.temperature is not None:
+            cfg["temperature"] = s.temperature
+        body: dict = {"messages": msgs, "inferenceConfig": cfg}
+        if system:
+            body["system"] = system
+        if s.extra:
+            body["additionalModelRequestFields"] = s.extra
+        url = f"{base}/model/{quote(s.model, safe='')}/converse"
+        data = self._post(url, {"Authorization": f"Bearer {key}"}, body)
+        blocks = ((data.get("output") or {}).get("message") or {}).get("content") or []
+        text = "".join(b.get("text", "") for b in blocks)   # reasoningContent-Blöcke fallen weg
+        text = re.sub(r"<(think|reasoning)>.*?</\1>", "", text, flags=re.S).strip()
+        usage = data.get("usage") or {}
+        return Completion(text=text, model_reported=s.model,
+                          input_tokens=usage.get("inputTokens"), output_tokens=usage.get("outputTokens"),
+                          finish_reason=data.get("stopReason"), latency_s=0.0)
 
 
 class _Retryable(Exception):

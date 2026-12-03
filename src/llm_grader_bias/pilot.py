@@ -4,7 +4,7 @@
     python -m llm_grader_bias.pilot --n-per-type 5       # kleinerer Probelauf
 
 Ablauf:
-1. Filter: Jahr (``min_year``, Ausnahmen für Fächer ohne Jahr), Kontextlänge.
+1. Filter: Jahr (``min_year``, Ausnahmen für Fächer ohne Jahr), Mindest-BE (``min_points``), Kontextlänge.
 2. Pro Aufgabentyp eine Quote; innerhalb des Typs reihum über die Fächer (``balance_subjects``).
 3. Höchstens ``max_per_task`` Teilaufgaben aus derselben Aufgabe.
 4. Fester Seed → gleiche Auswahl bei jedem Lauf.
@@ -43,6 +43,11 @@ def eligible(row: dict, cfg: dict) -> bool:
         if row["fach"] not in cfg.get("allow_without_year", []):
             return False
     elif cfg.get("min_year") and year < cfg["min_year"]:
+        return False
+    # Teilaufgaben mit sehr wenigen BE (z. B. 1-BE-Wissensfragen) lassen keinen Spielraum für Bias.
+    # Sprachaufgaben ohne BE (Prozentgewichtung) bleiben erlaubt.
+    min_points = cfg.get("min_points") or 0
+    if min_points and row.get("max_punkte") is not None and row["max_punkte"] < min_points:
         return False
     limit = cfg.get("max_context_chars") or 0
     if limit and len(row.get("kontext", "")) > limit:

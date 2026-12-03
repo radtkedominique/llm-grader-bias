@@ -48,27 +48,24 @@ models:
     model: deepseek.v3.2
     model_version: V3.2           # max. 8K Output-Tokens
 
-  # ---------------------------------------------------------------- Moonshot Kimi (Ersatz für DeepSeek als 3. Familie)
-  # Hinweis Studiendesign: Anthropic wirft Moonshot Distillation von Claude vor (Feb./Sept. 2026),
-  # Kimi ist also evtl. nicht unabhängig von Claude → neutralen Korrektor zusätzlich ohne Kimi rechnen.
-  # K3 und K3.1 gibt es in eu-north-1 nur über das globale Inference-Profil (Routing weltweit, nicht nur EU).
-  # K3 denkt standardmäßig mit reasoning effort "max"; Converse prüft reasoning_effort nicht
-  # → max_tokens großzügig, damit das Reasoning die Antwort nicht abschneidet (stopReason prüfen).
-  - id: kimi-k25
-    family: moonshot
+  # ---------------------------------------------------------------- Z.ai GLM (3. Familie, klein/mittel/groß)
+  # Alle in eu-north-1 In-Region verfügbar (getestet 03.12.2026 mit tests/which_model.py).
+  # GLM-Modelle können Reasoning ausgeben → max_tokens großzügig, stopReason im Test prüfen.
+  - id: glm-flash
+    family: zai
+    size: small
+    model: zai.glm-4.7-flash
+    model_version: GLM-4.7-Flash
+    max_tokens: 16000
+  - id: glm-47
+    family: zai
     size: medium
-    model: moonshotai.kimi-k2.5          # In-Region; Verfügbarkeit in eu-north-1 noch ungetestet
-    model_version: K2.5
+    model: zai.glm-4.7
+    model_version: GLM-4.7
     max_tokens: 16000
-  - id: kimi-k3
-    family: moonshot
+  - id: glm-5
+    family: zai
     size: large
-    model: global.moonshotai.kimi-k3
-    model_version: K3
-    max_tokens: 16000
-  - id: kimi-k31
-    family: moonshot
-    size: large
-    model: global.moonshotai.kimi-k3.1
-    model_version: K3.1 Pro Highspeed
+    model: zai.glm-5
+    model_version: GLM-5
     max_tokens: 16000

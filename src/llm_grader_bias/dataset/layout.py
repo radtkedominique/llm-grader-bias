@@ -93,6 +93,7 @@ class Group:
     context: list[str] = field(default_factory=list)
     parts: list[Part] = field(default_factory=list)
     total_be: int | None = None
+    implicit: bool = False   # ohne eigene Aufgabennummer, beginnt direkt mit „a“
 
     @property
     def key(self) -> str:
@@ -316,6 +317,7 @@ def _letter_events(ordered: list[Line], letter_col: float, number_col: float | N
             letter, rest = m.group(1), m.group(2) or ""
             if letter == "a" and (group is None or group.parts):
                 group = new_group((group.nr + 1) if group else 1, l.pos)
+                group.implicit = True
                 expected = "a"
             if group is not None and letter == expected:
                 group.parts.append(Part(letter, l.pos, l.idx, [rest] if rest else []))
@@ -348,6 +350,28 @@ def _numbered_events(ordered: list[Line]):
     return ([group] if group.parts else []), marker_ids, col
 
 
+def _drop_footnotes(lines: list[Line]) -> list[Line]:
+    """IQB-Fußnote „1 verwendete Abkürzungen: AG/LA …“ entfernen. Ihre „1“ sieht sonst wie die Aufgabennummer 1 aus
+    und ersetzt die echte Aufgabe 1 samt Einleitung."""
+    from .clean import FOOTNOTE_CONT, FOOTNOTE_START
+    drop: set[int] = set()
+    rows: set[tuple[int, int]] = set()
+    in_note = False
+    for l in sorted(lines, key=lambda l: (l.page, l.y0, l.x0)):
+        if FOOTNOTE_START.match(l.text):
+            in_note = True
+        elif not (in_note and FOOTNOTE_CONT.search(l.text)):
+            in_note = False
+            continue
+        drop.add(l.idx)
+        rows.add((l.page, round(l.y0 / Y_TOL)))
+    # alleinstehende Fußnotenziffer „1“ auf derselben Höhe
+    for l in lines:
+        if l.text.strip().isdigit() and (l.page, round(l.y0 / Y_TOL)) in rows:
+            drop.add(l.idx)
+    return [l for l in lines if l.idx not in drop]
+
+
 def parse_groups(lines: list[Line], width: float) -> list[Group]:
     """Zerlegt die Zeilen eines Abschnitts in Aufgaben (Groups) und Teilaufgaben (Parts).
 
@@ -357,6 +381,7 @@ def parse_groups(lines: list[Line], width: float) -> list[Group]:
     """
     if not lines:
         return []
+    lines = _drop_footnotes(lines)
     be_col = _be_column(lines, width)
     afb = any(l.text.strip() in ("BE/AFB", "AFB") for l in lines)   # BE nach Anforderungsbereich verteilt
     weights = [l for l in lines if WEIGHT_RE.match(l.text.strip()) and l.x0 > 0.6 * width]
@@ -410,6 +435,8 @@ def parse_groups(lines: list[Line], width: float) -> list[Group]:
             continue
         r = region_for(l.pos)
         if r is None:
+            # Text vor der ersten Aufgabe (z. B. „Die Abbildung zeigt …“ über „a …“) = Einleitung der ersten Aufgabe
+            groups[0].context.append(l.text)
             continue
         g, p = r
         if p is None:
@@ -423,11 +450,15 @@ def parse_groups(lines: list[Line], width: float) -> list[Group]:
             p.lines.append(l.text)
             p.xs.append(l.x0)
 
-    for g in groups:
+    for gi, g in enumerate(groups):
         for i, p in enumerate(g.parts):
             if id(p) in inter:
                 if i + 1 < len(g.parts):
                     g.parts[i + 1].intro_before = inter[id(p)]
+                elif gi + 1 < len(groups) and groups[gi + 1].implicit:
+                    # Text zwischen letzter Teilaufgabe und dem „a“ der nächsten Aufgabe ohne Nummer
+                    # = Einleitung der nächsten Aufgabe
+                    groups[gi + 1].context[:0] = inter[id(p)]
                 else:
                     p.xs = [None] * (len(p.lines) - len(p.xs)) + p.xs + [None] * len(inter[id(p)])
                     p.lines.extend(inter[id(p)])

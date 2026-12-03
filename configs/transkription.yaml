@@ -1,0 +1,57 @@
+# Abschrift der Abitur-PDFs per LLM – Testlauf gegen die Opus-Referenz (data/transcribed/)
+#
+#   uv run python scripts/transkribieren.py --modell nova2lite
+#   uv run python scripts/transkribieren.py --modell gemma3
+#   uv run python scripts/transkription_vergleich.py
+#
+# Schlüssel: AWS_BEDROCK in .env (Bedrock-API-Key, derselbe wie in models.bedrock.yaml).
+
+referenz: data/transcribed            # Opus-Abschrift (Prompt v1), Qualitätsmaßstab
+ausgabe: data/transcribed_test        # pro Modell ein Unterordner
+ergebnis: results/transkription_vergleich
+
+# Die 5 PDFs mit Opus-Referenz (65 Teilaufgaben)
+testfaelle:
+  - iqb_mathematik_2024merhoehtbstochastikwtr2
+  - iqb_physik_2026gnqmmg4
+  - iqb_chemie_2026ensbmg1
+  - iqb_englisch_2026eschreibennicht_literarischerhoeht2
+  - isb_informatik_illupa_inf_gA
+
+prompts:
+  seite: prompts/transkription_seite_v2.md        # Stufe 1: eine Seite abschreiben (Bild + Textlayer)
+  struktur: prompts/transkription_struktur_v2.md  # Stufe 2: Seitentexte in Teilaufgaben gliedern (nur Text)
+
+bild:
+  dpi: 200            # wie bei der Opus-Referenz; Hochzahlen brauchen die Auflösung
+  jpeg_qualitaet: 85  # JPEG statt PNG: kleiner, eine Seite ≈ 0,3–0,6 MB
+
+parallel: 4           # gleichzeitige Seiten-Aufrufe pro Modell
+
+modelle:
+  nova2lite:
+    name: Amazon Nova 2 Lite
+    provider: bedrock_converse
+    model: eu.amazon.nova-2-lite-v1:0   # EU-Profil, Daten bleiben in der EU
+    region: eu-west-1                   # Irland; eu-Profil getestet (which_model.py), global.* ist per SCP gesperrt
+    api_key_env: AWS_BEDROCK_WEST_API_KEY
+    temperature: 0
+    max_tokens_seite: 8000
+    max_tokens_struktur: 32000
+    extra: {}                           # z. B. {reasoningConfig: {type: enabled, maxReasoningEffort: low}}
+    preis_input: 0.374                  # $ pro 1 Mio. Tokens, EU-Profil – Stand 24.11.2026, vor dem Gesamtlauf prüfen
+    preis_output: 3.157
+
+  gemma3:
+    name: Google Gemma 3 27B
+    provider: bedrock_converse
+    model: google.gemma-3-27b-it        # in eu-west-1 direkt aufrufbar (which_model.py); Gemma 4 gibt es dort nicht
+    region: eu-west-1
+    api_key_env: AWS_BEDROCK_WEST_API_KEY
+    temperature: 0
+    system_in_user: true                # Gemma 3 kennt keine System-Rolle → Anweisungen vor den Nutzertext
+    max_tokens_seite: 8000
+    max_tokens_struktur: 8192           # Ausgabegrenze von Gemma 3 vermutlich 8k → große PDFs (Informatik) evtl. abgeschnitten
+    extra: {}
+    preis_input: 0.27                   # Schätzung (EU-Preis laut Bedrock-Preisseite), vor dem Gesamtlauf prüfen
+    preis_output: 0.45

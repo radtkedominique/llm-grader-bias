@@ -45,7 +45,7 @@ llm-grader-bias/
 ├── data/                     # NICHT im Git (Urheberrecht, siehe unten)
 │   ├── raw/                  # Original-PDFs, nach Quelle/Fach
 │   ├── interim/              # extrahierter Text pro PDF
-│   ├── processed/            # tasks.jsonl, subtasks.jsonl, report.md
+│   ├── processed/            # Zwischenstufen und dataset.jsonl (siehe Ausgabe)
 │   ├── solutions/            # Lösungen der Modelle
 │   └── gradings/             # Bewertungen der Modelle
 ├── docs/
@@ -60,7 +60,9 @@ llm-grader-bias/
 │   │   ├── models.py         #   Datenklassen (Katalog, Aufgabe, Teilaufgabe)
 │   │   ├── layout.py         #   PDF-Layout → Abschnitte, Aufgaben, Teilaufgaben, BE
 │   │   ├── assemble.py       #   Aufgabe ↔ Erwartungshorizont zuordnen
-│   │   └── cli.py            #   Kommandozeile
+│   │   ├── clean.py          #   Silbentrennung, Fußnoten, Symbolzeichen
+│   │   ├── cli.py            #   Katalog, Download, Parser (von der Pipeline aufgerufen)
+│   │   └── pipeline/         #   Schritte s01–s09, Filterregeln in filters.py
 │   ├── pilot.py              # geschichtete Pilot-Auswahl
 │   ├── prompting.py          # Prompts befüllen, anonymisieren, Bewertung parsen
 │   ├── llm.py                # ein Client für alle Zugänge, Cache, Retries
@@ -84,43 +86,58 @@ Benötigt Python ≥ 3.10.
 
 ## Datensatz bauen
 
+Ein Skript pro Schritt in `src/llm_grader_bias/dataset/pipeline/` (Übersicht im `__init__.py`):
+
+| # | Skript | Ergebnis |
+|---|---|---|
+| 1 | `s01_katalog` | `data/processed/catalog.jsonl` |
+| 2 | `s02_download` | `data/raw/` |
+| 3 | `s03_auswahl` | `data/processed/auswahl.jsonl` (Hörverstehen und ISB-Originale ohne EH raus) |
+| 4 | `s04_struktur` | `data/processed/subtasks.jsonl` (Parser: Teilaufgaben, BE, Zuordnung, Code) |
+| 5 | `s05_teilaufgaben` | `data/processed/teilaufgaben.jsonl` (bereinigt, Einleitung/Material getrennt) |
+| 6 | `s06_markieren` | `data/processed/dataset_full.jsonl` (alle, mit `markierungen`; Regeln in `filters.py`) |
+| 7 | `s07_export` | `data/processed/dataset.jsonl` (nutzbar) + `dataset.md` (Trichter) |
+| 8 | `s08_qualitaet` | `results/datenqualitaet/`, `results/datensatz/` |
+| 9 | `s09_studienauswahl` | `data/pilot/pilot.jsonl` |
+
 ```bash
-# alles in einem Schritt: Katalog → Download → Extraktion → Teilaufgaben → Report
-python -m llm_grader_bias.dataset all
-
-# oder einzeln
-python -m llm_grader_bias.dataset catalog    # Aufgabenlisten crawlen  → data/processed/catalog.jsonl
-python -m llm_grader_bias.dataset download   # PDFs laden (mit Cache)  → data/raw/
-python -m llm_grader_bias.dataset extract    # Text + Teilaufgaben     → data/processed/*.jsonl
-python -m llm_grader_bias.dataset report     # Übersicht               → data/processed/report.md
-python -m llm_grader_bias.dataset export     # fertiger Datensatz      → data/processed/dataset.jsonl
-
-# schneller Probelauf: nur Mathe + Informatik, 2 Listenseiten pro Fach
-python -m llm_grader_bias.dataset all --subjects mathematik,informatik --max-pages 2
+uv run python -m llm_grader_bias.dataset.pipeline 1 9      # alles
+uv run python -m llm_grader_bias.dataset.pipeline 4 7      # nur neu parsen, markieren, exportieren
 ```
 
-Was der Code macht:
+Was die Schritte machen:
 
-1. **Katalog:** Er crawlt die Aufgabenseiten des IQB-Abituraufgabenpools (Deutsch, Mathematik, Englisch, Französisch, Biologie, Chemie, Physik, 2017 bis heute) und nimmt die bayerischen Informatik-Materialien des ISB dazu. Pro Aufgabe speichert er die Metadaten (Fach, Jahr, Niveau, Sachgebiet …).
-2. **Download:** Er lädt die PDFs höflich (1 Request/s, eigener User-Agent) und speichert sie im Cache. Ein zweiter Lauf lädt nichts neu.
-3. **Extraktion:** Er trennt jedes PDF in *Aufgabe* und *Erwartungshorizont*. Dafür wertet er die Position jeder Zeile aus, nicht nur den Text: Marker für Teilaufgaben stehen in einer festen linken Spalte, die BE in einer eigenen Spalte, und Kopfzeilen werden verworfen.
-4. **Teilaufgaben:** Er zerlegt die Aufgaben in Teilaufgaben (a, b, c …) mit BE und ordnet sie über (Block, Aufgabe, Buchstabe) dem Erwartungshorizont zu. Jede Zeile bekommt eine `split_confidence`. Teilaufgaben mit `low` vor der Nutzung von Hand prüfen.
-5. **Textqualität:** Er markiert Verweise auf Abbildungen und Formeln, die beim Extrahieren zerfallen (`fragment_ratio`). Kandidaten für die Studie sind Teilaufgaben mit `text_only_candidate = true`.
+1. **Katalog (s01):** Er crawlt die Aufgabenseiten des IQB-Abituraufgabenpools (Deutsch, Mathematik, Englisch, Französisch, Biologie, Chemie, Physik, 2017 bis heute) und nimmt die bayerischen Informatik-Materialien des ISB dazu. Pro Aufgabe speichert er die Metadaten (Fach, Jahr, Niveau, Sachgebiet …).
+2. **Download (s02):** Er lädt die PDFs höflich (1 Request/s, eigener User-Agent) und speichert sie im Cache. Ein zweiter Lauf lädt nichts neu.
+3. **Auswahl und Extraktion (s03, s04):** Hörverstehen und ISB-Originale ohne Erwartungshorizont fallen auf PDF-Ebene raus. Dann trennt der Parser jedes PDF in *Aufgabe* und *Erwartungshorizont*. Dafür wertet er die Position jeder Zeile aus, nicht nur den Text: Marker für Teilaufgaben stehen in einer festen linken Spalte, die BE in einer eigenen Spalte, und Kopfzeilen werden verworfen.
+   Er zerlegt die Aufgaben in Teilaufgaben (a, b, c …) mit BE und ordnet sie über (Block, Aufgabe, Buchstabe) dem Erwartungshorizont zu. Jede Zeile bekommt eine `split_confidence`. Teilaufgaben mit `low` vor der Nutzung von Hand prüfen.
+4. **Bereinigen (s05):** Silbentrennung, Fußnoten und Symbolzeichen (`clean.py`); Kontext wird in Einleitung und Material getrennt.
+5. **Markieren und Exportieren (s06, s07):** Alle Ausschlussregeln stehen an einer Stelle (`filters.py`). `dataset_full.jsonl` behält alle Teilaufgaben mit ihren Markierungen, `dataset.jsonl` enthält nur die nutzbaren. `dataset.md` zeigt den Trichter: wie viele Teilaufgaben nach jeder Regel übrig bleiben.
 
 Zum Durchsehen von Hand gibt es pro Aufgabe eine lesbare Fassung unter `data/interim/<quelle>/<fach>/<task_id>.txt`.
 
-> **Bekannte Grenze:** Formeln aus den Mathe-PDFs (Formeleditor) zerfallen beim Extrahieren in einzelne Zeichen. Etwa die Hälfte der Mathe-Teilaufgaben ist deshalb nicht als reiner Text nutzbar.
+> **Bekannte Grenze:** Formeln aus den Mathe-PDFs (Formeleditor) zerfallen beim Extrahieren in einzelne Zeichen. Solche Teilaufgaben markiert `filters.py` als `formeln_zerfallen`; das ist derzeit der größte Verlust im Trichter.
 
 ### Ausgabe
 
 | Datei | Inhalt |
 |---|---|
 | `data/processed/catalog.jsonl` | eine Zeile pro Aufgaben-PDF mit Metadaten und URL |
+| `data/processed/auswahl.jsonl` | ausgewählte PDFs (nach Schritt 3) |
 | `data/processed/tasks.jsonl` | eine Zeile pro Aufgabe: Aufgabentext, Erwartungshorizont, Abbildungs-Flags |
-| `data/processed/subtasks.jsonl` | eine Zeile pro Teilaufgabe: Kontext, Aufgabentext, Referenzlösung, BE, Konfidenz |
-| `data/processed/report.md` | Zählungen nach Fach, Jahr, Status |
-| **`data/processed/dataset.jsonl`** | **fertiger Datensatz**: nur sicher zugeordnete, reine Textaufgaben, ohne Dubletten. Felder: `id, fach, aufgabentyp, jahr, niveau, quelle, kontext, aufgabe, erwartungshorizont, max_punkte, gewichtung_prozent, quelle_url` |
-| `data/processed/dataset.md` | Datenblatt: Umfang nach Fach und Jahr, Felder |
+| `data/processed/subtasks.jsonl` | eine Zeile pro Teilaufgabe aus dem Parser: Kontext, Aufgabentext, Referenzlösung, BE, Konfidenz |
+| `data/processed/report.md` | Zählungen des Parsers nach Fach, Jahr, Status |
+| `data/processed/teilaufgaben.jsonl` | bereinigte Teilaufgaben, Einleitung und Material getrennt |
+| `data/processed/dataset_full.jsonl` | alle Teilaufgaben mit `markierungen` und `nutzbar` |
+| **`data/processed/dataset.jsonl`** | **fertiger Datensatz**: nur nutzbare Teilaufgaben. Felder: `id, fach, aufgabentyp, jahr, niveau, quelle, kontext, aufgabe, erwartungshorizont, max_punkte, gewichtung_prozent, quelle_url` |
+| `data/processed/dataset.md` | Datenblatt: Trichter, Umfang nach Fach, Felder |
+
+Markierungen (`filters.py`): `zuordnung_unsicher`, `ohne_erwartungshorizont`, `materialtext_fehlt`,
+`material_verweis_ohne_material`, `abbildung_noetig`, `zeichnen`, `verweis_auf_andere_teilaufgabe`,
+`formeln_zerfallen`, `wahlaufgabe`, `dublette`.
+
+Geplant: Abschrift per LLM (Formeln, Struktur) mit Prüfung gegen den PDF-Textlayer. MinerU wurde getestet und
+verworfen (Begründung in Notion, Pipeline-Doku).
 
 ## Pilot, Lösen, Korrigieren
 

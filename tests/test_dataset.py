@@ -112,8 +112,64 @@ def test_iqb_layout(tmp_path: Path):
     assert any("schließen eine Fläche" in t for t in c.intro_before)
     assert "begründen Sie die Art" in b.text
     assert "Wassertank" in " ".join(a[1].context)
+    assert "Gegeben ist die Funktion f." in a[0].context       # Text über der Aufgabennummer
     # EH der Aufgabe 2 steht unter der falschen Kopfzeile „Standardbezug“ – trotzdem gefunden
     assert r[1].parts[1].text.startswith("Graph steigt")
+
+
+def test_intro_without_task_number(tmp_path: Path):
+    """IQB-Mathe ab ca. 2020: keine Aufgabennummer, die Einleitung steht direkt über „a“ in der Marker-Spalte."""
+    p1 = [
+        (71, 120, "Kurzbeschreibung"),
+        (71, 300, "1"), (99, 300, "Aufgabe"),
+        (508, 330, "BE"),
+        (71, 350, "Ein Spiel wird mit einem Würfel gespielt."),
+        (71, 380, "a Berechnen Sie die Wahrscheinlichkeit."), (513, 380, "2"),
+        (71, 410, "b Ermitteln Sie den Erwartungswert."), (513, 410, "3"),
+        (71, 450, "Nun wird eine Urne betrachtet."),
+        (71, 480, "a Bestimmen Sie die Anzahl der Kugeln."), (513, 480, "4"),
+        (510, 520, "9"),
+        (71, 760, "1 verwendete Abkürzungen: AG/LA - Analytische Geometrie/Lineare Algebra, AG/LA (A1) - Analytische Geomet-"),
+        (78, 773, "rie/Lineare Algebra (Alternative A1), AG/LA (A2) - Analytische Geometrie/Lineare Algebra (Alternative A2)"),
+    ]
+    p2 = [
+        (71, 120, "2"), (99, 120, "Erwartungshorizont"),
+        (508, 150, "BE"),
+        (71, 180, "a 1/12"), (513, 180, "2"),
+        (71, 210, "b 4"), (513, 210, "3"),
+        (71, 240, "a 100"), (513, 240, "4"),
+    ]
+    pdf = L.read_pdf(make_pdf(tmp_path / "iqb2020.pdf", [p1, p2]))
+    a = L.parse_groups(pdf.sections[L.AUFGABE], pdf.width)
+    assert [[p.letter for p in g.parts] for g in a] == [["a", "b"], ["a"]]
+    assert a[0].context == ["Ein Spiel wird mit einem Würfel gespielt."]
+    assert a[1].context == ["Nun wird eine Urne betrachtet."]
+    assert "Urne" not in a[0].parts[1].text          # nicht an Teilaufgabe b angehängt
+
+
+def test_footnote_is_not_task_number(tmp_path: Path):
+    """„1 verwendete Abkürzungen …“ unten auf Seite 1 darf die Aufgabe 1 (Einleitung, Teilaufgaben auf Seite 2) nicht ersetzen."""
+    p1 = [
+        (71, 300, "1"), (99, 300, "Aufgabe"),
+        (505, 330, "BE"),
+        (74, 350, "1 Ein ICE fährt bis 15:00 Uhr mit konstanter Geschwindigkeit."),
+        (85, 365, "Die Geschwindigkeit nimmt danach ab."),
+        (71, 760, "1 verwendete Abkürzungen: AG/LA - Analytische Geometrie/Lineare Algebra, AG/LA (A1) - Analytische Geomet-"),
+        (78, 773, "rie/Lineare Algebra (Alternative A1), AG/LA (A2) - Analytische Geometrie/Lineare Algebra (Alternative A2)"),
+    ]
+    p2 = [
+        (85, 100, "a Bestimmen Sie die Geschwindigkeit."), (513, 100, "4"),
+        (85, 130, "b Ermitteln Sie den Zeitpunkt."), (513, 130, "3"),
+        (71, 300, "2"), (99, 300, "Erwartungshorizont"),
+        (505, 330, "BE"),
+        (85, 360, "a 200 km/h"), (513, 360, "4"),
+        (85, 390, "b x = 1"), (513, 390, "3"),
+    ]
+    pdf = L.read_pdf(make_pdf(tmp_path / "ice.pdf", [p1, p2]))
+    a = L.parse_groups(pdf.sections[L.AUFGABE], pdf.width)
+    assert [[p.letter for p in g.parts] for g in a] == [["a", "b"]]
+    ctx = " ".join(a[0].context)
+    assert "Ein ICE" in ctx and "nimmt danach ab" in ctx and "Abkürzungen" not in ctx
 
 
 def test_pair_iqb(tmp_path: Path):
@@ -180,3 +236,42 @@ def test_code_indent_restored(tmp_path: Path):
         "    return False",
     ]
     assert g.parts[1].text == "Text ohne Code."
+
+
+def test_clean_text():
+    from llm_grader_bias.dataset.clean import clean
+    t = "Software arbeitet gelegent-\nlich fehlerhaft im Online-\nVersandhandel mit Ein-\nund Ausgabe."
+    assert clean(t, "informatik") == "Software arbeitet gelegentlich fehlerhaft im Online-Versandhandel mit Ein- und Ausgabe."
+    assert clean("a well-\nknown poem", "englisch") == "a well-known poem"
+    assert clean("x = a -\n1", "informatik") == "x = a -\n1"            # kein Buchstabe vor dem Strich
+    fn = ("Ein Spiel.\n1 verwendete Abkürzungen: AG/LA (A1) - Analytische Geometrie/Lineare Algebra (Alternative A1),\n"
+          "AG/LA (A2) - Analytische Geometrie/Lineare Algebra (Alternative A2)\nAbb. 1")
+    assert clean(fn, "mathematik") == "Ein Spiel.\nAbb. 1"
+
+
+def test_filter_decodes_url():
+    from llm_grader_bias.dataset.cli import passes_filters
+    e = CatalogEntry(task_id="t", source="iqb", kind="iqb_pool", subject="franzoesisch",
+                     url="https://x/2024FH%C3%B6rverstehengrundlegend2_Aufgabe.pdf")
+    assert not passes_filters(e, {"exclude_keywords": ["Hörverstehen"]})
+
+
+def test_clean_symbols():
+    from llm_grader_bias.dataset.clean import clean
+    assert clean("Axon \uf0e0 Vesikel; mv/qr \uf03d B", "biologie") == "Axon → Vesikel; mv/qr = B"
+    assert "\uf072" in clean("\uf072v", "physik")          # mehrdeutig, bleibt
+
+
+def test_filters():
+    from llm_grader_bias.dataset.pipeline.filters import markieren
+    base = {"split_confidence": "high", "einleitung": "", "material": "", "aufgabe": "Berechnen Sie x.",
+            "erwartungshorizont": "x = 2", "split_notes": []}
+    assert markieren(base) == []
+    assert "zeichnen" in markieren({**base, "aufgabe": "Stellen Sie den Sachverhalt in einem Baumdiagramm dar."})
+    assert "abbildung_noetig" in markieren({**base, "erwartungshorizont": "Der Abbildung ist zu entnehmen, dass x = 2."})
+    assert "abbildung_noetig" in markieren({**base, "material": "Abb. 1 zeigt …", "aufgabe": "Werten Sie M 1 aus."})
+    assert "wahlaufgabe" in markieren({**base, "aufgabe": "Choose one of the following tasks: 3.1 …"})
+    assert "verweis_auf_andere_teilaufgabe" in markieren({**base, "aufgabe": "Lösen Sie die in Teilaufgabe 3a dargestellte Verklemmung auf."})
+    assert "abbildung_noetig" in markieren({**base, "aufgabe": "Beispielsweise kann mit nachstehendem Diagramm …"})
+    assert "material_verweis_ohne_material" in markieren({**base, "aufgabe": "Berechnen Sie die Energie (M 1)."})
+

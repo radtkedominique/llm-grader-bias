@@ -1,8 +1,10 @@
 """Phase 3: Jedes Modell korrigiert jede Lösung anonym – mit und ohne Erwartungshorizont.
 
-    python -m llm_grader_bias.grade --dry-run
-    python -m llm_grader_bias.grade                                   # beide Bedingungen
-    python -m llm_grader_bias.grade --conditions with_reference
+    python -m llm_grader_bias.grade --models-config configs/models.bedrock.yaml --dry-run
+    python -m llm_grader_bias.grade --models-config configs/models.bedrock.yaml        # beide Bedingungen
+    python -m llm_grader_bias.grade --models-config configs/models.bedrock.yaml --conditions with_reference
+
+Korrektoren kommen aus der Config, korrigiert werden ALLE Lösungen in solutions.jsonl.
 
 Ausgabe: data/gradings/gradings.jsonl, eine Zeile pro Bewertung, inkl. ``relation``
 (self / family / foreign) zwischen Korrektor und Autor der Lösung. Fortsetzbar.
@@ -41,7 +43,8 @@ def main(argv: list[str] | None = None) -> int:
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--tasks", type=Path, default=Path("data/pilot/pilot.jsonl"))
     ap.add_argument("--solutions", type=Path, default=Path("data/solutions/solutions.jsonl"))
-    ap.add_argument("--models-config", type=Path, default=Path("configs/models.yaml"))
+    ap.add_argument("--models-config", type=Path, required=True,
+                    help="z. B. configs/models.bedrock.yaml, models.litellm.yaml, models.ollama.yaml, models.mock.yaml")
     ap.add_argument("--models", type=str, default=None, help="nur diese Korrektoren, kommagetrennt")
     ap.add_argument("--conditions", type=str, default="with_reference,without_reference")
     ap.add_argument("--out", type=Path, default=Path("data/gradings/gradings.jsonl"))

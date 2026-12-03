@@ -1,5 +1,5 @@
 # Konfiguration für den Datensatz-Build
-# python -m llm_grader_bias.dataset all --config configs/dataset.yaml
+# genutzt von der Pipeline (Schritte 1–4): python -m llm_grader_bias.dataset.pipeline 1 9
 
 paths:
   raw: data/raw

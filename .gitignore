@@ -1,5 +1,5 @@
 # Daten (Urheberrecht: nicht committen, per Skript neu erzeugen)
-data/raw/*
+data/*
 data/interim/*
 data/processed/*
 data/solutions/*
@@ -30,3 +30,4 @@ venv/
 data/cache/
 data/pilot/*
 !data/pilot/.gitkeep
+

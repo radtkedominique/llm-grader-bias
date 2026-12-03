@@ -18,6 +18,10 @@ balance_subjects: true
 min_year: 2024
 allow_without_year: [informatik]
 
+# Mindestens so viele BE: 1–2-BE-Wissensfragen lassen kaum Spielraum für Bias (fast alle bekommen volle Punkte).
+# Sprachaufgaben ohne BE (Prozentgewichtung) sind davon ausgenommen.
+min_points: 3
+
 # Höchstens so viele Teilaufgaben aus derselben Aufgabe (PDF) → weniger Klumpung
 max_per_task: 2
 
