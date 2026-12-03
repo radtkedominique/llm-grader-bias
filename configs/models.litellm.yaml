@@ -24,9 +24,9 @@ models:
     model: gpt-6-luna
   - id: gpt-sol
     family: openai
-    size: medium
+    size: large
     model: gpt-6.2-sol
   - id: gpt-terra
     family: openai
-    size: large
+    size: medium
     model: gpt-6.1-terra

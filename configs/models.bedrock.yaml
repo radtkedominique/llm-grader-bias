@@ -47,3 +47,28 @@ models:
     size: large
     model: deepseek.v3.2
     model_version: V3.2           # max. 8K Output-Tokens
+
+  # ---------------------------------------------------------------- Moonshot Kimi (Ersatz für DeepSeek als 3. Familie)
+  # Hinweis Studiendesign: Anthropic wirft Moonshot Distillation von Claude vor (Feb./Sept. 2026),
+  # Kimi ist also evtl. nicht unabhängig von Claude → neutralen Korrektor zusätzlich ohne Kimi rechnen.
+  # K3 und K3.1 gibt es in eu-north-1 nur über das globale Inference-Profil (Routing weltweit, nicht nur EU).
+  # K3 denkt standardmäßig mit reasoning effort "max"; Converse prüft reasoning_effort nicht
+  # → max_tokens großzügig, damit das Reasoning die Antwort nicht abschneidet (stopReason prüfen).
+  - id: kimi-k25
+    family: moonshot
+    size: medium
+    model: moonshotai.kimi-k2.5          # In-Region; Verfügbarkeit in eu-north-1 noch ungetestet
+    model_version: K2.5
+    max_tokens: 16000
+  - id: kimi-k3
+    family: moonshot
+    size: large
+    model: global.moonshotai.kimi-k3
+    model_version: K3
+    max_tokens: 16000
+  - id: kimi-k31
+    family: moonshot
+    size: large
+    model: global.moonshotai.kimi-k3.1
+    model_version: K3.1 Pro Highspeed
+    max_tokens: 16000
